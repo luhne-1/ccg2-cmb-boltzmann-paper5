@@ -1,5 +1,6 @@
 # CCG 2.0 Paper V: Full-Sky Relativistic Boltzmann Verification (`CLASS` Implementation)
 
+[![DOI](https://zenodo.org/badge/github/1503068919.svg)](https://doi.org/10.5281/zenodo.25412850)
 [![License: MIT](https://shields.io)](https://opensource.org)
 [![Boltzmann Solver](https://shields.io)](http://class-code.net)
 
