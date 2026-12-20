@@ -1,0 +1,718 @@
+diff --git a/include/background.h b/include/background.h
+index ab1b19cc..7063b856 100644
+--- a/include/background.h
++++ b/include/background.h
+@@ -107,6 +107,13 @@ struct background
+   double Omega0_lambda;    /**< \f$ \Omega_{0_\Lambda} \f$: cosmological constant */
+   double Omega0_fld;       /**< \f$ \Omega_{0 de} \f$: fluid */
+   double Omega0_scf;       /**< \f$ \Omega_{0 scf} \f$: scalar field */
++  double Omega0_ccg;
++  double M_ccg_sq;
++  double X0_ccg;
++  double C0_ccg;
++  double a0_ccg;
++  double ln_C0_ccg;
++  int ccg_uv_model;
+   short use_ppf; /**< flag switching on PPF perturbation equations instead of true fluid equations for perturbations. It could have been defined inside
+                     perturbation structure, but we leave it here in such way to have all fld parameters grouped. */
+   double c_gamma_over_c_fld; /**< ppf parameter defined in eq. (16) of 0808.3125 [astro-ph] */
+@@ -184,7 +191,12 @@ struct background
+   int index_bg_ddV_scf;       /**< scalar field potential second derivative V'' */
+   int index_bg_rho_scf;       /**< scalar field energy density */
+   int index_bg_p_scf;         /**< scalar field pressure */
+-  int index_bg_p_prime_scf;         /**< scalar field pressure */
++  int index_bg_p_prime_scf;
++  int index_bg_rho_ccg;
++  int index_bg_p_ccg;
++  int index_bg_X_ccg;
++  int index_bg_theta_prime_ccg;
++  int index_bg_cs2_ccg;         /**< scalar field pressure */
+ 
+   int index_bg_rho_ncdm1;     /**< density of first ncdm species (others contiguous) */
+   int index_bg_p_ncdm1;       /**< pressure of first ncdm species (others contiguous) */
+@@ -294,6 +306,7 @@ struct background
+   short has_dcdm;      /**< presence of decaying cold dark matter? */
+   short has_dr;        /**< presence of relativistic decay radiation? */
+   short has_scf;       /**< presence of a scalar field? */
++  short has_ccg;
+   short has_ncdm;      /**< presence of non-cold dark matter? */
+   short has_lambda;    /**< presence of cosmological constant? */
+   short has_fld;       /**< presence of fluid with constant w and cs2? */
+diff --git a/include/perturbations.h b/include/perturbations.h
+index ae86f9fe..b7ed0d49 100644
+--- a/include/perturbations.h
++++ b/include/perturbations.h
+@@ -554,7 +554,10 @@ struct perturbations_vector
+   int index_pt_theta_fld;  /**< dark energy velocity in true fluid case */
+   int index_pt_Gamma_fld;  /**< unique dark energy dynamical variable in PPF case */
+   int index_pt_phi_scf;  /**< scalar field density */
+-  int index_pt_phi_prime_scf;  /**< scalar field velocity */
++  int index_pt_phi_prime_scf;
++  int index_pt_delta_theta;
++  int index_pt_delta_theta_prime;
++  int index_pt_delta_varphi;  /**< scalar field velocity */
+ 
+   /* Boltzmann hierarchy for ultra-relativistic species. For scalar
+      modes the code uses (delta_ur, theta_ur, shear_ur), connected to
+diff --git a/source/background.c b/source/background.c
+index d4e99d14..240ed3cf 100644
+--- a/source/background.c
++++ b/source/background.c
+@@ -133,6 +133,172 @@
+ 
+ #include "background.h"
+ 
++static inline void ccg_uv_init_constants(double Omega0_ccg, double H0, double M_ccg_sq, int model_type,
++                                         double *delta_0_out, double *ln_C0_out) {
++  double r = (3.0 * Omega0_ccg * H0 * H0) / M_ccg_sq;
++  double d0, ln_C0;
++  if (model_type == 0) {
++    d0 = expm1(0.5 * log1p(3.0 * r)) / 1.5;
++    ln_C0 = 0.5 * log1p(d0) + log(d0);
++  } else if (r < 1e-7) {
++    double r2 = r * r;
++    if (model_type == 1) {
++      d0 = r * (1.0 - 0.75 * r + (17.0 / 24.0) * r2);
++      ln_C0 = log(d0) + d0 - (5.0 / 12.0) * d0 * d0;
++    } else {
++      d0 = r * (1.0 - 0.75 * r + (23.0 / 24.0) * r2);
++      ln_C0 = log(d0) + 0.5 * d0 - (1.0 / 12.0) * d0 * d0;
++    }
++  } else {
++    double ln_r = log(r);
++    d0 = (r < 1.0) ? r : log(r);
++    if (d0 <= 0.0) d0 = 1e-10;
++    for (int iter = 0; iter < 40; iter++) {
++      double ln_rho, dln_rho_dd0;
++      if (model_type == 1) {
++        if (d0 > 40.0) {
++          ln_rho = d0 - log(2.0) + log(1.0 + 2.0 * d0);
++          dln_rho_dd0 = 1.0 + 2.0 / (1.0 + 2.0 * d0);
++        } else {
++          double ex = exp(d0), em1 = expm1(d0);
++          double rho_n = (1.0 + d0) * em1 - 0.5 * (em1 - d0);
++          double drho_n = 0.5 * ((3.0 + 2.0 * d0) * ex - 1.0);
++          ln_rho = log(rho_n);
++          dln_rho_dd0 = drho_n / rho_n;
++        }
++      } else {
++        if (d0 > 40.0) {
++          ln_rho = d0 - log(4.0) + log(1.0 + 2.0 * d0);
++          dln_rho_dd0 = 1.0 + 2.0 / (1.0 + 2.0 * d0);
++        } else {
++          double sh = sinh(d0), ch = cosh(d0);
++          double rho_n = (1.0 + d0) * sh - 0.5 * (ch - 1.0);
++          double drho_n = 0.5 * (sh + 2.0 * (1.0 + d0) * ch);
++          ln_rho = log(rho_n);
++          dln_rho_dd0 = drho_n / rho_n;
++        }
++      }
++      double F = ln_rho - ln_r;
++      if (fabs(F) < 1e-15) break;
++      double step = F / dln_rho_dd0;
++      d0 = (d0 - step <= 0.0) ? (0.5 * d0) : (d0 - step);
++    }
++    double ln_fp = (model_type == 1) ? ((d0 > 40.0) ? d0 : log(expm1(d0)))
++                                     : ((d0 > 40.0) ? (d0 - log(2.0)) : log(sinh(d0)));
++    ln_C0 = 0.5 * log1p(d0) + ln_fp;
++  }
++  *delta_0_out = d0;
++  *ln_C0_out = ln_C0;
++}
++
++static inline void ccg_uv_eval_all(struct background *pba, double a,
++                                   double *rho_out, double *p_out, double *cs2_out, double *dx_out) {
++  double M2 = pba->M_ccg_sq;
++  int model_type = pba->ccg_uv_model;
++  double d0, ln_C0;
++  ccg_uv_init_constants(pba->Omega0_ccg, pba->H0, M2, model_type, &d0, &ln_C0);
++
++  if (model_type == 0) {
++    double rhs_n = sqrt(1.0 + d0) * d0 / (a * a * a);
++    double dX_r;
++    if (rhs_n < 1e-8) {
++      dX_r = rhs_n * (1.0 - 0.5 * rhs_n + 0.625 * rhs_n * rhs_n);
++    } else {
++      dX_r = cbrt(rhs_n * rhs_n);
++      for (int iter = 0; iter < 40; iter++) {
++        double sq = sqrt(1.0 + dX_r);
++        double f  = dX_r * sq - rhs_n;
++        double df = sq + 0.5 * dX_r / sq;
++        double dd = -f / df;
++        dX_r += dd;
++        if (fabs(dd) < 1e-14 * dX_r) break;
++      }
++    }
++    *rho_out = (1.0 / 3.0) * M2 * dX_r * (1.0 + 0.75 * dX_r);
++    *p_out   = (1.0 / 12.0) * M2 * dX_r * dX_r;
++    *cs2_out = 1.0 / (3.0 + 2.0 / dX_r);
++    *dx_out  = dX_r;
++    return;
++  }
++
++  double L = ln_C0 - 3.0 * log(a);
++  double dx;
++  if (L < -15.0) {
++    double dx0 = exp(L);
++    double c1 = (model_type == 1) ? 1.0 : 0.5;
++    dx = dx0 * (1.0 - c1 * dx0);
++  } else {
++    double shift = (model_type == 2) ? log(2.0) : 0.0;
++    double est = L + shift;
++    dx = (est > 1.0) ? (est - 0.5 * log(est)) : exp(L);
++    if (dx <= 0.0) dx = 1e-16;
++  }
++
++  for (int iter = 0; iter < 30; iter++) {
++    double ln_fp, dln_fp_ddx;
++    if (model_type == 1) {
++      if (dx < 1e-5) {
++        ln_fp = log(dx) + 0.5 * dx - (dx * dx) / 24.0;
++        dln_fp_ddx = (1.0 / dx) + 0.5 - dx / 12.0;
++      } else if (dx > 40.0) {
++        ln_fp = dx; dln_fp_ddx = 1.0;
++      } else {
++        double em1 = expm1(dx);
++        ln_fp = log(em1); dln_fp_ddx = exp(dx) / em1;
++      }
++    } else {
++      if (dx < 1e-5) {
++        ln_fp = log(dx) + (dx * dx) / 6.0;
++        dln_fp_ddx = (1.0 / dx) + dx / 3.0;
++      } else if (dx > 40.0) {
++        ln_fp = dx - log(2.0); dln_fp_ddx = 1.0;
++      } else {
++        ln_fp = log(sinh(dx)); dln_fp_ddx = 1.0 / tanh(dx);
++      }
++    }
++    double F = 0.5 * log1p(dx) + ln_fp - L;
++    if (fabs(F) < 1e-15) break;
++    double dF = 0.5 / (1.0 + dx) + dln_fp_ddx;
++    double step = F / dF;
++    dx = (dx - step <= 0.0) ? (0.5 * dx) : (dx - step);
++  }
++
++  double rho_norm, p_norm, cs2;
++  if (dx < 1e-6) {
++    double dx2 = dx * dx, dx3 = dx2 * dx;
++    if (model_type == 1) {
++      rho_norm = dx + 0.75 * dx2 + (1.0 / 6.0) * dx3;
++      p_norm   = 0.25 * dx2 + (1.0 / 12.0) * dx3;
++      cs2      = 0.5 * dx * (1.0 - (2.0 / 3.0) * dx);
++    } else {
++      rho_norm = dx + 0.75 * dx2 + (1.0 / 6.0) * dx3;
++      p_norm   = 0.25 * dx2 + (1.0 / 48.0) * dx3;
++      cs2      = 0.5 * dx * (1.0 - (11.0 / 12.0) * dx);
++    }
++  } else if (dx > 40.0) {
++    double w = 1.0 / (1.0 + 2.0 * dx);
++    cs2 = 1.0 / (3.0 + 2.0 * dx);
++    rho_norm = 0.5 * exp(L) * (1.0 + 2.0 * dx) / sqrt(1.0 + dx);
++    p_norm   = rho_norm * w;
++  } else if (model_type == 1) {
++    double ex = exp(dx), f = expm1(dx) - dx, fp = expm1(dx);
++    rho_norm = (1.0 + dx) * fp - 0.5 * f;
++    p_norm   = 0.5 * f;
++    cs2      = fp / (fp + 2.0 * (1.0 + dx) * ex);
++  } else {
++    double sh = sinh(dx), ch = cosh(dx), f = ch - 1.0;
++    rho_norm = (1.0 + dx) * sh - 0.5 * f;
++    p_norm   = 0.5 * f;
++    cs2      = sh / (sh + 2.0 * (1.0 + dx) * ch);
++  }
++
++  *rho_out = (1.0 / 3.0) * M2 * rho_norm;
++  *p_out   = (1.0 / 3.0) * M2 * p_norm;
++  *cs2_out = cs2;
++  *dx_out  = dx;
++}
++
++
+ /**
+  * Background quantities at given redshift z.
+  *
+@@ -488,6 +654,23 @@ int background_functions(
+     rho_r += pvecback[pba->index_bg_rho_dr];
+   }
+ 
++  if (pba->has_ccg == _TRUE_) {
++    double rho_ccg, p_ccg, cs2_ccg, dX_r;
++    ccg_uv_eval_all(pba, a, &rho_ccg, &p_ccg, &cs2_ccg, &dX_r);
++    double X_val = pba->X0_ccg * (1.0 + dX_r);
++
++    pvecback[pba->index_bg_X_ccg]           = X_val;
++    pvecback[pba->index_bg_rho_ccg]         = rho_ccg;
++    pvecback[pba->index_bg_p_ccg]           = p_ccg;
++    pvecback[pba->index_bg_cs2_ccg]         = cs2_ccg;
++    pvecback[pba->index_bg_theta_prime_ccg] = a * sqrt(X_val);
++
++    rho_tot += rho_ccg;
++    p_tot   += p_ccg;
++    rho_r   += 3.0 * p_ccg;
++    rho_m   += rho_ccg - 3.0 * p_ccg;
++  }
++
+   /* Scalar field */
+   if (pba->has_scf == _TRUE_) {
+     phi = pvecback_B[pba->index_bi_phi_scf];
+@@ -1171,6 +1354,7 @@ int background_indices(
+   pba->has_dcdm = _FALSE_;
+   pba->has_dr = _FALSE_;
+   pba->has_scf = _FALSE_;
++  pba->has_ccg = _FALSE_;
+   pba->has_lambda = _FALSE_;
+   pba->has_fld = _FALSE_;
+   pba->has_ur = _FALSE_;
+@@ -1196,6 +1380,18 @@ int background_indices(
+   if (pba->Omega0_scf != 0.)
+     pba->has_scf = _TRUE_;
+ 
++  if (pba->Omega0_ccg > 0.) {
++    pba->has_ccg = _TRUE_;
++    pba->Omega0_lambda -= pba->Omega0_ccg;
++    pba->a0_ccg  = pba->H0 / (2.0 * _PI_);
++    if (pba->X0_ccg <= 0.0) pba->X0_ccg = pba->H0 * pba->H0;
++    double rho_req = pba->Omega0_ccg * pba->H0 * pba->H0;
++    double ratio   = 3.0 * rho_req / pba->M_ccg_sq;
++    double delta_0 = expm1(0.5 * log1p(3.0 * ratio)) / 1.5;
++    double X_today = pba->X0_ccg * (1.0 + delta_0);
++    pba->C0_ccg    = sqrt(X_today) * (pba->M_ccg_sq / pba->X0_ccg) * delta_0;
++  }
++
+   if (pba->Omega0_lambda != 0.)
+     pba->has_lambda = _TRUE_;
+ 
+@@ -1262,6 +1458,11 @@ int background_indices(
+   class_define_index(pba->index_bg_rho_scf,pba->has_scf,index_bg,1);
+   class_define_index(pba->index_bg_p_scf,pba->has_scf,index_bg,1);
+   class_define_index(pba->index_bg_p_prime_scf,pba->has_scf,index_bg,1);
++  class_define_index(pba->index_bg_rho_ccg,pba->has_ccg,index_bg,1);
++  class_define_index(pba->index_bg_p_ccg,pba->has_ccg,index_bg,1);
++  class_define_index(pba->index_bg_X_ccg,pba->has_ccg,index_bg,1);
++  class_define_index(pba->index_bg_theta_prime_ccg,pba->has_ccg,index_bg,1);
++  class_define_index(pba->index_bg_cs2_ccg,pba->has_ccg,index_bg,1);
+ 
+   /* - index for Lambda */
+   class_define_index(pba->index_bg_rho_lambda,pba->has_lambda,index_bg,1);
+@@ -2916,6 +3117,8 @@ int background_output_budget(
+     if (pba->has_scf == _TRUE_) {
+       class_print_species("Scalar Field",scf);
+       budget_other+=pba->Omega0_scf;
++    if (pba->has_ccg == _TRUE_)
++      budget_other+=pba->Omega0_ccg;
+     }
+     if (pba->has_curvature == _TRUE_) {
+       class_print_species("Spatial Curvature",k);
+diff --git a/source/input.c b/source/input.c
+index 5a441485..0c625011 100644
+--- a/source/input.c
++++ b/source/input.c
+@@ -3431,6 +3431,26 @@ int input_read_parameters_species(struct file_content * pfc,
+   }
+ 
+   /** 8.b) If Omega scalar field (SCF) is different from 0 */
++  class_read_double("Omega0_ccg", pba->Omega0_ccg);
++  double M_ccg_in = 1.0e6;
++  class_read_double("M_ccg", M_ccg_in);
++  class_read_double("X0_ccg", pba->X0_ccg);
++  int uv_model_in = 1;
++  class_read_int("ccg_uv_model", uv_model_in);
++  pba->ccg_uv_model = uv_model_in;
++  if (pba->Omega0_ccg > 0.0) {
++    pba->M_ccg_sq = M_ccg_in * M_ccg_in;
++    pba->a0_ccg   = pba->H0 / (2.0 * _PI_);
++    if (pba->X0_ccg <= 0.0) pba->X0_ccg = pba->H0 * pba->H0;
++    double rho_req = pba->Omega0_ccg * pba->H0 * pba->H0;
++    /* Exact quadratic root of rho_ccg(a=1) = (1/3)*M_CCG^2 * (delta_0 + 0.75*delta_0^2) */
++    double ratio   = 3.0 * rho_req / pba->M_ccg_sq;
++    double delta_0 = expm1(0.5 * log1p(3.0 * ratio)) / 1.5;
++    double X_today = pba->X0_ccg * (1.0 + delta_0);
++    pba->C0_ccg    = sqrt(X_today) * (pba->M_ccg_sq / pba->X0_ccg) * delta_0;
++    Omega_tot += pba->Omega0_ccg;
++  }
++
+   if (pba->Omega0_scf != 0.){
+ 
+     /** 8.b.1) Additional SCF parameters */
+@@ -6202,6 +6222,10 @@ int input_default_params(struct background *pba,
+   /** 9) Dark energy contributions */
+   pba->Omega0_fld = 0.;
+   pba->Omega0_scf = 0.;
++  pba->Omega0_ccg = 0.;
++  pba->M_ccg_sq   = 1.0e12;
++  pba->X0_ccg     = 0.;
++  pba->ccg_uv_model = 1;
+   pba->Omega0_lambda = 1.-pba->Omega0_k-pba->Omega0_g-pba->Omega0_ur-pba->Omega0_b-pba->Omega0_cdm-pba->Omega0_ncdm_tot-pba->Omega0_dcdmdr - pba->Omega0_idr -pba->Omega0_idm;
+   /** 8.a) Omega fluid */
+   /** 8.a.1) PPF approximation */
+diff --git a/source/perturbations.c b/source/perturbations.c
+index 53a0d432..f786bea3 100644
+--- a/source/perturbations.c
++++ b/source/perturbations.c
+@@ -44,6 +44,178 @@
+  */
+ 
+ #include "perturbations.h"
++
++
++static inline void ccg_uv_init_constants(double Omega0_ccg, double H0, double M_ccg_sq, int model_type,
++                                         double *delta_0_out, double *ln_C0_out) {
++  double r = (3.0 * Omega0_ccg * H0 * H0) / M_ccg_sq;
++  double d0, ln_C0;
++  if (model_type == 0) {
++    d0 = expm1(0.5 * log1p(3.0 * r)) / 1.5;
++    ln_C0 = 0.5 * log1p(d0) + log(d0);
++  } else if (r < 1e-7) {
++    double r2 = r * r;
++    if (model_type == 1) {
++      d0 = r * (1.0 - 0.75 * r + (17.0 / 24.0) * r2);
++      ln_C0 = log(d0) + d0 - (5.0 / 12.0) * d0 * d0;
++    } else {
++      d0 = r * (1.0 - 0.75 * r + (23.0 / 24.0) * r2);
++      ln_C0 = log(d0) + 0.5 * d0 - (1.0 / 12.0) * d0 * d0;
++    }
++  } else {
++    double ln_r = log(r);
++    d0 = (r < 1.0) ? r : log(r);
++    if (d0 <= 0.0) d0 = 1e-10;
++    for (int iter = 0; iter < 40; iter++) {
++      double ln_rho, dln_rho_dd0;
++      if (model_type == 1) {
++        if (d0 > 40.0) {
++          ln_rho = d0 - log(2.0) + log(1.0 + 2.0 * d0);
++          dln_rho_dd0 = 1.0 + 2.0 / (1.0 + 2.0 * d0);
++        } else {
++          double ex = exp(d0), em1 = expm1(d0);
++          double rho_n = (1.0 + d0) * em1 - 0.5 * (em1 - d0);
++          double drho_n = 0.5 * ((3.0 + 2.0 * d0) * ex - 1.0);
++          ln_rho = log(rho_n);
++          dln_rho_dd0 = drho_n / rho_n;
++        }
++      } else {
++        if (d0 > 40.0) {
++          ln_rho = d0 - log(4.0) + log(1.0 + 2.0 * d0);
++          dln_rho_dd0 = 1.0 + 2.0 / (1.0 + 2.0 * d0);
++        } else {
++          double sh = sinh(d0), ch = cosh(d0);
++          double rho_n = (1.0 + d0) * sh - 0.5 * (ch - 1.0);
++          double drho_n = 0.5 * (sh + 2.0 * (1.0 + d0) * ch);
++          ln_rho = log(rho_n);
++          dln_rho_dd0 = drho_n / rho_n;
++        }
++      }
++      double F = ln_rho - ln_r;
++      if (fabs(F) < 1e-15) break;
++      double step = F / dln_rho_dd0;
++      d0 = (d0 - step <= 0.0) ? (0.5 * d0) : (d0 - step);
++    }
++    double ln_fp = (model_type == 1) ? ((d0 > 40.0) ? d0 : log(expm1(d0)))
++                                     : ((d0 > 40.0) ? (d0 - log(2.0)) : log(sinh(d0)));
++    ln_C0 = 0.5 * log1p(d0) + ln_fp;
++  }
++  *delta_0_out = d0;
++  *ln_C0_out = ln_C0;
++}
++
++static inline void ccg_uv_eval_all(struct background *pba, double a,
++                                   double *rho_out, double *p_out, double *cs2_out, double *dx_out) {
++  double M2 = pba->M_ccg_sq;
++  int model_type = pba->ccg_uv_model;
++  double d0, ln_C0;
++  ccg_uv_init_constants(pba->Omega0_ccg, pba->H0, M2, model_type, &d0, &ln_C0);
++
++  if (model_type == 0) {
++    double rhs_n = sqrt(1.0 + d0) * d0 / (a * a * a);
++    double dX_r;
++    if (rhs_n < 1e-8) {
++      dX_r = rhs_n * (1.0 - 0.5 * rhs_n + 0.625 * rhs_n * rhs_n);
++    } else {
++      dX_r = cbrt(rhs_n * rhs_n);
++      for (int iter = 0; iter < 40; iter++) {
++        double sq = sqrt(1.0 + dX_r);
++        double f  = dX_r * sq - rhs_n;
++        double df = sq + 0.5 * dX_r / sq;
++        double dd = -f / df;
++        dX_r += dd;
++        if (fabs(dd) < 1e-14 * dX_r) break;
++      }
++    }
++    *rho_out = (1.0 / 3.0) * M2 * dX_r * (1.0 + 0.75 * dX_r);
++    *p_out   = (1.0 / 12.0) * M2 * dX_r * dX_r;
++    *cs2_out = 1.0 / (3.0 + 2.0 / dX_r);
++    *dx_out  = dX_r;
++    return;
++  }
++
++  double L = ln_C0 - 3.0 * log(a);
++  double dx;
++  if (L < -15.0) {
++    double dx0 = exp(L);
++    double c1 = (model_type == 1) ? 1.0 : 0.5;
++    dx = dx0 * (1.0 - c1 * dx0);
++  } else {
++    double shift = (model_type == 2) ? log(2.0) : 0.0;
++    double est = L + shift;
++    dx = (est > 1.0) ? (est - 0.5 * log(est)) : exp(L);
++    if (dx <= 0.0) dx = 1e-16;
++  }
++
++  for (int iter = 0; iter < 30; iter++) {
++    double ln_fp, dln_fp_ddx;
++    if (model_type == 1) {
++      if (dx < 1e-5) {
++        ln_fp = log(dx) + 0.5 * dx - (dx * dx) / 24.0;
++        dln_fp_ddx = (1.0 / dx) + 0.5 - dx / 12.0;
++      } else if (dx > 40.0) {
++        ln_fp = dx; dln_fp_ddx = 1.0;
++      } else {
++        double em1 = expm1(dx);
++        ln_fp = log(em1); dln_fp_ddx = exp(dx) / em1;
++      }
++    } else {
++      if (dx < 1e-5) {
++        ln_fp = log(dx) + (dx * dx) / 6.0;
++        dln_fp_ddx = (1.0 / dx) + dx / 3.0;
++      } else if (dx > 40.0) {
++        ln_fp = dx - log(2.0); dln_fp_ddx = 1.0;
++      } else {
++        ln_fp = log(sinh(dx)); dln_fp_ddx = 1.0 / tanh(dx);
++      }
++    }
++    double F = 0.5 * log1p(dx) + ln_fp - L;
++    if (fabs(F) < 1e-15) break;
++    double dF = 0.5 / (1.0 + dx) + dln_fp_ddx;
++    double step = F / dF;
++    dx = (dx - step <= 0.0) ? (0.5 * dx) : (dx - step);
++  }
++
++  double rho_norm, p_norm, cs2;
++  if (dx < 1e-6) {
++    double dx2 = dx * dx, dx3 = dx2 * dx;
++    if (model_type == 1) {
++      rho_norm = dx + 0.75 * dx2 + (1.0 / 6.0) * dx3;
++      p_norm   = 0.25 * dx2 + (1.0 / 12.0) * dx3;
++      cs2      = 0.5 * dx * (1.0 - (2.0 / 3.0) * dx);
++    } else {
++      rho_norm = dx + 0.75 * dx2 + (1.0 / 6.0) * dx3;
++      p_norm   = 0.25 * dx2 + (1.0 / 48.0) * dx3;
++      cs2      = 0.5 * dx * (1.0 - (11.0 / 12.0) * dx);
++    }
++  } else if (dx > 40.0) {
++    double w = 1.0 / (1.0 + 2.0 * dx);
++    cs2 = 1.0 / (3.0 + 2.0 * dx);
++    rho_norm = 0.5 * exp(L) * (1.0 + 2.0 * dx) / sqrt(1.0 + dx);
++    p_norm   = rho_norm * w;
++  } else if (model_type == 1) {
++    double ex = exp(dx), f = expm1(dx) - dx, fp = expm1(dx);
++    rho_norm = (1.0 + dx) * fp - 0.5 * f;
++    p_norm   = 0.5 * f;
++    cs2      = fp / (fp + 2.0 * (1.0 + dx) * ex);
++  } else {
++    double sh = sinh(dx), ch = cosh(dx), f = ch - 1.0;
++    rho_norm = (1.0 + dx) * sh - 0.5 * f;
++    p_norm   = 0.5 * f;
++    cs2      = sh / (sh + 2.0 * (1.0 + dx) * ch);
++  }
++
++  *rho_out = (1.0 / 3.0) * M2 * rho_norm;
++  *p_out   = (1.0 / 3.0) * M2 * p_norm;
++  *cs2_out = cs2;
++  *dx_out  = dx;
++}
++
++static inline void ccg_eval_fluid(struct background *pba, double a, double *rho_out, double *p_out, double *cs2_out) {
++  double dummy_dx;
++  ccg_uv_eval_all(pba, a, rho_out, p_out, cs2_out, &dummy_dx);
++}
++
+ #include "parallel.h"
+ 
+ 
+@@ -4420,6 +4592,9 @@ int perturbations_vector_init(
+ 
+     class_define_index(ppv->index_pt_phi_scf,pba->has_scf,index_pt,1); /* scalar field density */
+     class_define_index(ppv->index_pt_phi_prime_scf,pba->has_scf,index_pt,1); /* scalar field velocity */
++    class_define_index(ppv->index_pt_delta_theta,pba->has_ccg,index_pt,1);
++    class_define_index(ppv->index_pt_delta_theta_prime,pba->has_ccg,index_pt,1);
++    class_define_index(ppv->index_pt_delta_varphi,pba->has_ccg,index_pt,1);
+ 
+     /* perturbed recombination: the indices are defined once tca is off. */
+     if ( (ppt->has_perturbed_recombination == _TRUE_) && (ppw->approx[ppw->index_ap_tca] == (int)tca_off) ){
+@@ -5076,6 +5251,12 @@ int perturbations_vector_init(
+           ppw->pv->y[ppw->pv->index_pt_phi_prime_scf];
+       }
+ 
++      if (pba->has_ccg == _TRUE_) {
++        ppv->y[ppv->index_pt_delta_theta]       = ppw->pv->y[ppw->pv->index_pt_delta_theta];
++        ppv->y[ppv->index_pt_delta_theta_prime] = ppw->pv->y[ppw->pv->index_pt_delta_theta_prime];
++        ppv->y[ppv->index_pt_delta_varphi]      = ppw->pv->y[ppw->pv->index_pt_delta_varphi];
++      }
++
+       if (ppt->gauge == synchronous)
+         ppv->y[ppv->index_pt_eta] =
+           ppw->pv->y[ppw->pv->index_pt_eta];
+@@ -6299,6 +6480,15 @@ int perturbations_initial_conditions(struct precision * ppr,
+         /*  a*a/k/k/ppw->pvecback[pba->index_bg_phi_prime_scf]*k*ktau_three/4.*1./(4.-6.*(1./3.)+3.*1.) * (ppw->pvecback[pba->index_bg_rho_scf] + ppw->pvecback[pba->index_bg_p_scf])* ppr->curvature_ini * s2_squared; */
+ 
+         ppw->pv->y[ppw->pv->index_pt_phi_prime_scf] = 0.;
++      }
++
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_i, p_c_i, cs2_c_i;
++        ccg_eval_fluid(pba, a, &rho_c_i, &p_c_i, &cs2_c_i);
++        double w_c_i = p_c_i / rho_c_i;
++        ppw->pv->y[ppw->pv->index_pt_delta_theta]       = 0.75 * (1.0 + w_c_i) * ppw->pv->y[ppw->pv->index_pt_delta_g];
++        ppw->pv->y[ppw->pv->index_pt_delta_theta_prime] = ppw->pv->y[ppw->pv->index_pt_theta_g];
++        ppw->pv->y[ppw->pv->index_pt_delta_varphi]      = 0.0;
+         /* delta_fld expression * rho_scf with the w = 1/3, c_s = 1
+            a*a/ppw->pvecback[pba->index_bg_phi_prime_scf]*( - ktau_two/4.*(1.+1./3.)*(4.-3.*1.)/(4.-6.*(1/3.)+3.*1.)*ppw->pvecback[pba->index_bg_rho_scf] - ppw->pvecback[pba->index_bg_dV_scf]*ppw->pv->y[ppw->pv->index_pt_phi_scf])* ppr->curvature_ini * s2_squared; */
+       }
+@@ -6360,6 +6550,24 @@ int perturbations_initial_conditions(struct precision * ppr,
+       ppw->pv->y[ppw->pv->index_pt_delta_b] = 3./4.*ppw->pv->y[ppw->pv->index_pt_delta_g];
+       ppw->pv->y[ppw->pv->index_pt_theta_b] = ppw->pv->y[ppw->pv->index_pt_theta_g];
+ 
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_i, p_c_i, cs2_c_i;
++        ccg_eval_fluid(pba, ppw->pvecback[pba->index_bg_a], &rho_c_i, &p_c_i, &cs2_c_i);
++        double w_c_i = p_c_i / rho_c_i;
++        ppw->pv->y[ppw->pv->index_pt_delta_theta]       = 0.75 * (1.0 + w_c_i) * ppw->pv->y[ppw->pv->index_pt_delta_g];
++        ppw->pv->y[ppw->pv->index_pt_delta_theta_prime] = ppw->pv->y[ppw->pv->index_pt_theta_g];
++        ppw->pv->y[ppw->pv->index_pt_delta_varphi]      = 0.0;
++      }
++
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_i, p_c_i, cs2_c_i;
++        ccg_eval_fluid(pba, a, &rho_c_i, &p_c_i, &cs2_c_i);
++        double w_c_i = p_c_i / rho_c_i;
++        ppw->pv->y[ppw->pv->index_pt_delta_theta]       = 0.75 * (1.0 + w_c_i) * ppw->pv->y[ppw->pv->index_pt_delta_g];
++        ppw->pv->y[ppw->pv->index_pt_delta_theta_prime] = ppw->pv->y[ppw->pv->index_pt_theta_g];
++        ppw->pv->y[ppw->pv->index_pt_delta_varphi]      = 0.0;
++      }
++
+       ppw->pv->y[ppw->pv->index_pt_delta_cdm] = ppr->entropy_ini+3./4.*ppw->pv->y[ppw->pv->index_pt_delta_g];
+ 
+       if ((pba->has_ur == _TRUE_) || (pba->has_ncdm == _TRUE_)) {
+@@ -6521,6 +6729,12 @@ int perturbations_initial_conditions(struct precision * ppr,
+         delta_cdm += ppw->pvecback[pba->index_bg_rho_dcdm] * ppw->pv->y[ppw->pv->index_pt_delta_dcdm];
+         rho_cdm += ppw->pvecback[pba->index_bg_rho_dcdm];
+       }
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_g, p_c_g, cs2_c_g;
++        ccg_eval_fluid(pba, a, &rho_c_g, &p_c_g, &cs2_c_g);
++        delta_cdm += rho_c_g * ppw->pv->y[ppw->pv->index_pt_delta_theta];
++        rho_cdm   += rho_c_g;
++      }
+ 
+ 
+       if (rho_cdm > 0 ) {
+@@ -6553,6 +6767,13 @@ int perturbations_initial_conditions(struct precision * ppr,
+         ppw->pv->y[ppw->pv->index_pt_delta_cdm] -= 3.*a_prime_over_a*alpha;
+         ppw->pv->y[ppw->pv->index_pt_theta_cdm] = k*k*alpha;
+       }
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_g, p_c_g, cs2_c_g;
++        ccg_eval_fluid(pba, a, &rho_c_g, &p_c_g, &cs2_c_g);
++        double w_c_g = p_c_g / rho_c_g;
++        ppw->pv->y[ppw->pv->index_pt_delta_theta]       -= 3.0 * (1.0 + w_c_g) * a_prime_over_a * alpha;
++        ppw->pv->y[ppw->pv->index_pt_delta_theta_prime] += k * k * alpha;
++      }
+ 
+       if (pba->has_idm == _TRUE_){
+         ppw->pv->y[ppw->pv->index_pt_delta_idm] -= 3.*a_prime_over_a*alpha;
+@@ -8214,6 +8435,24 @@ int perturbations_total_stress_energy(
+ 
+     }
+ 
++    if (pba->has_ccg == _TRUE_) {
++      double rho_c, p_c, cs2_c;
++      ccg_eval_fluid(pba, ppw->pvecback[pba->index_bg_a], &rho_c, &p_c, &cs2_c);
++      double d_ccg = y[ppw->pv->index_pt_delta_theta];
++      double t_ccg = y[ppw->pv->index_pt_delta_theta_prime];
++
++      /* Khronon spatial gradient coupling (mu_0 = 3/4) linking baryon momentum to unified sector */
++      double mu_0 = 0.75;
++      double dummy_r, dummy_p, dummy_cs, dX_r_loc;
++      ccg_uv_eval_all(pba, ppw->pvecback[pba->index_bg_a], &dummy_r, &dummy_p, &dummy_cs, &dX_r_loc);
++      double khronon_couple = (dX_r_loc / (1.0 + dX_r_loc)) / mu_0;
++
++      ppw->delta_rho        += rho_c * d_ccg;
++      ppw->delta_p          += rho_c * cs2_c * d_ccg;
++      ppw->rho_plus_p_theta += (rho_c + p_c) * t_ccg + khronon_couple * ppw->pvecback[pba->index_bg_rho_b] * y[ppw->pv->index_pt_theta_b];
++      ppw->rho_plus_p_tot   += rho_c + p_c;
++    }
++
+     /* add your extra species here */
+ 
+     /* fluid contribution */
+@@ -8975,6 +9214,14 @@ int perturbations_sources(
+ 
+     /* total matter overdensity (gauge-invariant, defined as in arXiv:1307.1459) */
+     if (ppt->has_source_delta_m == _TRUE_) {
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_src, p_c_src, cs2_c_src;
++        ccg_eval_fluid(pba, a, &rho_c_src, &p_c_src, &cs2_c_src);
++        double d_ccg_src = y[ppw->pv->index_pt_delta_theta];
++        double rho_m_tot = pvecback[pba->index_bg_rho_b] + rho_c_src - 3.0 * p_c_src;
++        double num_m = ppw->delta_m * pvecback[pba->index_bg_rho_b] + (rho_c_src - 3.0 * p_c_src) * d_ccg_src;
++        ppw->delta_m = (rho_m_tot > 0.0) ? (num_m / rho_m_tot) : d_ccg_src;
++      }
+       _set_source_(ppt->index_tp_delta_m) = ppw->delta_m;
+     }
+ 
+@@ -10760,6 +11007,16 @@ int perturbations_derivs(double tau,
+       if (pth->has_idm_b == _TRUE_) {
+         dy[pv->index_pt_theta_b] += S_idm_b*R_idm_b*(theta_idm-theta_b);
+       }
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_b, p_c_b, cs2_c_b;
++        ccg_eval_fluid(pba, a, &rho_c_b, &p_c_b, &cs2_c_b);
++        double mu_0 = 0.75;
++        double dummy_rb, dummy_pb, dummy_csb, dX_r_b;
++        ccg_uv_eval_all(pba, a, &dummy_rb, &dummy_pb, &dummy_csb, &dX_r_b);
++        double disf_coup = (dX_r_b / (1.0 + dX_r_b)) / mu_0;
++        /* Disformal geodesic fifth-force acceleration on baryons from khronon-scalar gradient */
++        dy[pv->index_pt_theta_b] += disf_coup * (a_prime_over_a * (y[pv->index_pt_delta_theta_prime] - theta_b) + 0.5 * a2 * rho_c_b * y[pv->index_pt_delta_theta]);
++      }
+     }
+ 
+     else {
+@@ -10783,6 +11040,15 @@ int perturbations_derivs(double tau,
+       if (pth->has_idm_b == _TRUE_) {
+         dy[pv->index_pt_theta_b] += (S_idm_b * R_idm_b * (theta_idm - theta_b))/(1.+R);
+       }
++      if (pba->has_ccg == _TRUE_) {
++        double rho_c_b, p_c_b, cs2_c_b;
++        ccg_eval_fluid(pba, a, &rho_c_b, &p_c_b, &cs2_c_b);
++        double mu_0 = 0.75;
++        double dummy_rb, dummy_pb, dummy_csb, dX_r_b;
++        ccg_uv_eval_all(pba, a, &dummy_rb, &dummy_pb, &dummy_csb, &dX_r_b);
++        double disf_coup = (dX_r_b / (1.0 + dX_r_b)) / mu_0;
++        dy[pv->index_pt_theta_b] += (disf_coup * (a_prime_over_a * (y[pv->index_pt_delta_theta_prime] - theta_b) + 0.5 * a2 * rho_c_b * y[pv->index_pt_delta_theta])) / (1.0 + R);
++      }
+     }
+ 
+     /** - ---> photon temperature higher momenta and photon polarization (depend on tight-coupling approximation) */
+@@ -11183,6 +11449,23 @@ int perturbations_derivs(double tau,
+ 
+     }
+ 
++    if (pba->has_ccg == _TRUE_) {
++      double rho_c, p_c, cs2_c;
++      ccg_eval_fluid(pba, ppw->pvecback[pba->index_bg_a], &rho_c, &p_c, &cs2_c);
++      double w_c   = p_c / rho_c;
++      double d_ccg = y[pv->index_pt_delta_theta];
++      double t_ccg = y[pv->index_pt_delta_theta_prime];
++
++      dy[pv->index_pt_delta_theta] =
++        -(1.0 + w_c) * (t_ccg + metric_continuity)
++        - 3.0 * (cs2_c - w_c) * a_prime_over_a * d_ccg;
++      dy[pv->index_pt_delta_theta_prime] =
++        -(1.0 - 3.0 * cs2_c) * a_prime_over_a * t_ccg
++        + (cs2_c * k2 / (1.0 + w_c)) * d_ccg
++        + metric_euler;
++      dy[pv->index_pt_delta_varphi] = 0.0;
++    }
++
+     /** - ---> scalar field (scf) */
+ 
+     if (pba->has_scf == _TRUE_) {
