@@ -19,7 +19,7 @@ Without altering the minimal unified action of Paper III or introducing any extr
 2. Covariant Gauge-Invariant Linear Perturbations: Full relativistic continuity and Euler equations in the conformal Newtonian gauge from $a_{\mathrm{ini}} = 10^{-16}$ to $a = 1$, including exact super-horizon synchronous-to-Newtonian gauge transformations.
 3. Disformal Baryon Geodesic & Khronon Gradient Coupling: Exact implementation of the linear khronon momentum constraint ($\mu_0 = 3/4$) and disformal fifth-force acceleration on baryons, verifying automatic linear cosmological screening ($<10^{-26}$).
 
-Corrected Key Empirical Findings (Planck 2018 TT, $N = 83$, $\mathrm{dof} = 78$)
+##Corrected Key Empirical Findings (Planck 2018 TT, $N = 83$, $\mathrm{dof} = 78$)
 
 
 | Model | $h$ | $\omega _{b}$ | $\omega _{\mathrm{dm}}$ | $10^{9}A_{s}$ | $n_{s}$ | $\sigma _{8}$ | $S_{8}$ | $\chi _{\min }^{2}$ (asym / sym) | $\chi^2/\mathrm{dof}$ | $\Delta\chi^2$ |
@@ -31,6 +31,14 @@ Corrected Key Empirical Findings (Planck 2018 TT, $N = 83$, $\mathrm{dof} = 78$)
 
 * Full CMB Acoustic Peak Reproduction ($\Omega_{\mathrm{cdm}} = 0$): Scalar-khronon geometric degrees of freedom reproduce the complete multi-peak $TT$ and $EE$ acoustic spectra ($2 \le \ell \le 2508$) and linear matter power spectrum $P(k)$ with $\chi^2/\mathrm{dof} = 0.975$ ($\Delta\chi^2 = +1.14$), statistically indistinguishable from $\Lambda\mathrm{CDM}$.
 * Mass-Scale & UV-Completion Invariance: Across 16 orders of magnitude ($10^9 \le M_{\mathrm{CCG}} \le 10^{25}\;\mathrm{Mpc}^{-1}$) and across quadratic, exponential, and hyperbolic-cosine functionals, all CMB observables and $\chi ^{2}$ values remain invariant to five significant digits.
+
+### Visual Verification: Planck 2018 CMB Spectra & Matter Power Spectrum
+
+![Planck 2018 CMB Best-Fit Comparison (v1.1.0)](paper5_cmb_mle_comparison_v1.1.0.png)
+* **Figure 1 (Stage II — 5-Parameter Best-Fit):** Full-sky lensed $TT$ and $EE$ acoustic spectra ($\Omega_{\mathrm{cdm}} = 0$, $\chi^2/\mathrm{dof} = 0.975$, $\Delta\chi^2 = +1.14$ vs. $\Lambda\mathrm{CDM}$), temperature residuals, and $z=0$ linear matter power spectrum $P(k)$.
+
+![Planck 2018 CMB Zero-Fit Verification (v1.1.0)](paper5_cmb_planck_verification_v1.1.0.png)
+* **Figure 2 (Stage I — Zero-Free-Parameter Audit):** Fixed *Planck* baseline comparison demonstrating exact acoustic peak alignment ($\Delta\chi^2 = -6.30$ under asymmetric errors) and linear cosmological screening ($\sigma_8 = 0.8232$, $S_8 = 0.8419$).
 
 ## Reproducibility (v1.1.0)
 
