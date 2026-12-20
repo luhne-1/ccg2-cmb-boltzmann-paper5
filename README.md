@@ -19,7 +19,7 @@ Without altering the minimal unified action of Paper III or introducing any extr
 2. Covariant Gauge-Invariant Linear Perturbations: Full relativistic continuity and Euler equations in the conformal Newtonian gauge from $a_{\mathrm{ini}} = 10^{-16}$ to $a = 1$, including exact super-horizon synchronous-to-Newtonian gauge transformations.
 3. Disformal Baryon Geodesic & Khronon Gradient Coupling: Exact implementation of the linear khronon momentum constraint ($\mu_0 = 3/4$) and disformal fifth-force acceleration on baryons, verifying automatic linear cosmological screening ($<10^{-26}$).
 
-##Corrected Key Empirical Findings (Planck 2018 TT, $N = 83$, $\mathrm{dof} = 78$)
+## Corrected Key Empirical Findings (Planck 2018 TT, $N = 83$, $\mathrm{dof} = 78$)
 
 
 | Model | $h$ | $\omega _{b}$ | $\omega _{\mathrm{dm}}$ | $10^{9}A_{s}$ | $n_{s}$ | $\sigma _{8}$ | $S_{8}$ | $\chi _{\min }^{2}$ (asym / sym) | $\chi^2/\mathrm{dof}$ | $\Delta\chi^2$ |
