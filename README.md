@@ -56,7 +56,7 @@ python3 fit_paper6_mle.py
 1. Paper I: Testing Computational Complexity Gravity against Gaia DR4 Ultra-Wide Binaries: Falsification of External-Field Anisotropy and Discovery of a $5.77\sigma$ Isotropic Phase Transition (v1.1.0), Zenodo DOI: 10.5281/zenodo.25240680 (2026).
 2. Paper II: Cosmological Evolution of the Bounded Holographic Threshold $a_0(z) = cH(z)/(2\pi)$ in Scalar CCG 2.0 (v1.1.0), Zenodo DOI: 10.5281/zenodo.25129480 (2026).
 3. Paper III: Unification of Bounded Local Gravitational Enhancement and Emergent Dust Halos from Computational Complexity Gravity (v1.2.0), Zenodo DOI: 10.5281/zenodo.25446297 (2026).
-4. Paper IV: Statistical-Mechanical Origin and Universal Data Collapse of Bounded Gravity (v1.3.0), Zenodo DOI: 10.5281/zenodo.25523350 (2026).
+4. Paper IV: Statistical-Mechanical Origin and Universal Data Collapse of Bounded Gravity (v1.4.1), Zenodo DOI: 10.5281/zenodo.25332628 (2026).
 5. Paper V: Full-Sky Relativistic Boltzmann Verification of Bounded Scalar Computational Complexity Gravity (CCG 2.0): CMB Acoustic Peaks, Fifth-Force Screening, and Planck 2018 Consistency (v1.1.0) , Zenodo DOI: doi.org/10.5281/zenodo.25436594 (2026).
 
 ## AI Assistance & Transparency Disclosure
