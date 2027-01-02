@@ -51,13 +51,13 @@ python3 verify_paper5_cmb.py
 4. Run the Stage II five-parameter maximum-likelihood optimization:
 python3 fit_paper5_mle.py
 
-## CCG 2.0 Series Overview (Complete 5-Paper Framework)
+## The CCG 2.0 Pentalogy
 
-1. **Paper I:** *Testing Bounded Scalar Computational Complexity Gravity against Gaia DR4 Ultra-Wide Binaries*, Zenodo Concept DOI: `10.5281/zenodo.25059221` (2026).
-2. **Paper II:** *Cosmological Evolution of the Bounded Holographic Threshold $a_0(z) = cH(z)/(2\pi)$ in Scalar CCG 2.0*, Zenodo Concept DOI: `10.5281/zenodo.25097900` (2026).
-3. **Paper III:** *Unification of Bounded Local Gravitational Enhancement and Emergent Dust Halos from Computational Complexity Gravity*, Zenodo Concept DOI: `10.5281/zenodo.25293043` (2026).
-4. **Paper IV:** *Statistical-Mechanical Origin and Universal Data Collapse of Bounded Gravity*, Zenodo Concept DOI: `10.5281/zenodo.25332628` (2026).
-5. **Paper V (This Repo):** *Full-Sky Relativistic Boltzmann Verification of Bounded Scalar Computational Complexity Gravity (CCG 2.0): CMB Acoustic Peaks, Fifth-Force Screening, and Planck 2018 Consistency*, Zenodo Concept DOI: `10.5281/zenodo.25412850` (2026).
+* **Paper I (*Gaia* DR4 Wide Binaries):** https://github.com/luhne-1/gaia-dr4-wide-binaries-ccg | Concept DOI: `10.5281/zenodo.25059221`
+* **Paper II (JWST High-$z$ Early Galaxies):** https://github.com/luhne-1/ccg-jwst-early-universe | Concept DOI: `10.5281/zenodo.25097900`
+* **Paper III (Unified SPARC Halos, KiDS-1000 & DESI DR1):** https://github.com/luhne-1/ccg-unified-sparc-halos | Concept DOI: `10.5281/zenodo.25293043`
+* **Paper IV (Statistical-Mechanical & Edge-Mode Origin — This Repo):** https://github.com/luhne-1/ccg-statistical-mechanics-universality | Concept DOI: `10.5281/zenodo.25332628`
+* **Paper V (Full-Sky CMB Boltzmann Verification in `CLASS`):** https://github.com/luhne-1/ccg2-cmb-boltzmann-paper5 | Concept DOI: `10.5281/zenodo.25412850`
 
 ## AI Assistance & Transparency Disclosure
 
